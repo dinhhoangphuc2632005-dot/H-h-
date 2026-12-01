@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cây Thông Noel Particle</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #050510; /* Nền tối */
+            font-family: sans-serif;
+        }
+        #info {
+            position: absolute;
+            top: 20px;
+            width: 100%;
+            text-align: center;
+            color: rgba(255, 255, 255, 0.7);
+            pointer-events: none;
+            z-index: 10;
+            font-size: 14px;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+        }
+    </style>
+</head>
+<body>
+    <div id="info">Nhấp chuột để bắn pháo hoa 🎆</div>
+
+    <!-- Nhúng thư viện Three.js -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.115.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.115.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.115.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.115.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.115.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.115.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.115.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+
+    <script>
+        // --- Cấu hình cơ bản ---
+        let scene, camera, renderer, composer;
+        let particleTree, snowParticles, fireworkParticles = [];
+        const clock = new THREE.Clock();
+
+        // --- Cấu hình hiệu ứng ---
+        const config = {
+            treeParticleCount: 4000, // Số lượng hạt của cây
+            treeHeight: 20,          // Chiều cao cây
+            treeRadius: 8,           // Bán kính đáy cây
+            snowCount: 1500,         // Số lượng bông tuyết
+            bloomStrength: 0.8,      // Độ sáng của hiệu ứng bloom
+        };
+
+        // --- Khởi tạo ---
+        function init() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x050510, 0.002); // Sương mù nhẹ
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 10, 35);
+            camera.lookAt(0, 8, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.toneMapping = THREE.ReinhardToneMapping;
+            document.body.appendChild(renderer.domElement);
+
+            // Thiết lập hậu kỳ (Bloom)
+            composer = new THREE.EffectComposer(renderer);
+            composer.addPass(new THREE.RenderPass(scene, camera));
+
+            const bloomPass = new THREE.UnrealBloomPass(
+                new THREE.Vector2(window.innerWidth, window.innerHeight),
+                config.bloomStrength, 0.4, 0.85
+            );
+            composer.addPass(bloomPass);
+
+            // Tạo các đối tượng
+            createTree();
+            createSnow();
+
+            // Bắt đầu vòng lặp render
+            animate();
+
+            // Lắng nghe sự kiện
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('click', onCanvasClick);
+        }
+
+        // --- Tạo Cây Thông Từ Hạt ---
+        function createTree() {
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(config.treeParticleCount * 3);
+            const colors = new Float32Array(config.treeParticleCount * 3);
+
+            const colorGreen = new THREE.Color(0x2e8b57);
+            const colorGold = new THREE.Color(0xffd700);
+            const colorRed = new THREE.Color(0xff4500);
+            const colorWhite = new THREE.Color(0xffffff);
+
+            for (let i = 0; i < config.treeParticleCount; i++) {
+                // Tạo hình nón (cây)
+                const t = Math.random(); // 0 (đáy) -> 1 (ngọn)
+                const y = t * config.treeHeight;
+                const radius = (1 - t) * config.treeRadius; // Bán kính giảm dần lên đỉnh
+
+                const angle = Math.random() * Math.PI * 2;
+                const x = Math.cos(angle) * radius * (0.5 + Math.random() * 0.5); // Thêm độ ngẫu nhiên
+                const z = Math.sin(angle) * radius * (0.5 + Math.random() * 0.5);
+
+                positions[i * 3] = x;
+                positions[i * 3 + 1] = y;
+                positions[i * 3 + 2] = z;
+
+                // Màu sắc: chủ yếu là xanh lá, điểm xuyết vàng, đỏ, trắng
+                let color = colorGreen.clone();
+                const rand = Math.random();
+                if (rand > 0.95) color = colorWhite;
+                else if (rand > 0.85) color = colorRed;
+                else if (rand > 0.7) color = colorGold;
+
+                colors[i * 3] = color.r;
+                colors[i * 3 + 1] = color.g;
+                colors[i * 3 + 2] = color.b;
+            }
+
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+            const material = new THREE.PointsMaterial({
+                size: 0.15,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.9,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+            });
+
+            particleTree = new THREE.Points(geometry, material);
+            scene.add(particleTree);
+        }
+
+        // --- Tạo Tuyết Rơi ---
+        function createSnow() {
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(config.snowCount * 3);
+            const velocities = [];
+
+            for (let i = 0; i < config.snowCount; i++) {
+                positions[i * 3] = (Math.random() - 0.5) * 60; // X
+                positions[i * 3 + 1] = Math.random() * 40;      // Y
+                positions[i * 3 + 2] = (Math.random() - 0.5) * 40; // Z
+                velocities.push({
+                    y: 0.02 + Math.random() * 0.03,
+                    x: (Math.random() - 0.5) * 0.01,
+                    z: (Math.random() - 0.5) * 0.01,
+                });
+            }
+
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+            const material = new THREE.PointsMaterial({
+                color: 0xffffff,
+                size: 0.15,
+                transparent: true,
+                opacity: 0.8,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+            });
+
+            snowParticles = new THREE.Points(geometry, material);
+            snowParticles.userData.velocities = velocities;
+            scene.add(snowParticles);
+        }
+
+        // --- Xử lý sự kiện click (bắn pháo hoa) ---
+        function onCanvasClick(event) {
+            // Tạo một chùm pháo hoa tại vị trí ngẫu nhiên trên bầu trời
+            const burstX = (Math.random() - 0.5) * 30;
+            const burstY = 15 + Math.random() * 15;
+            const burstZ = (Math.random() - 0.5) * 20;
+
+            const count = 100; // Số hạt mỗi chùm pháo hoa
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(count * 3);
+            const velocities = [];
+
+            const color = new THREE.Color().setHSL(Math.random(), 1, 0.6); // Màu ngẫu nhiên
+
+            for (let i = 0; i < count; i++) {
+                positions[i * 3] = burstX;
+                positions[i * 3 + 1] = burstY;
+                positions[i * 3 + 2] = burstZ;
+
+                // Tạo vận tốc ngẫu nhiên tỏa ra mọi hướng
+                const speed = 0.5 + Math.random() * 0.8;
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos((Math.random() * 2) - 1);
+
+                velocities.push({
+                    x: Math.sin(phi) * Math.cos(theta) * speed,
+                    y: Math.sin(phi) * Math.sin(theta) * speed,
+                    z: Math.cos(phi) * speed,
+                });
+            }
+
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+            const material = new THREE.PointsMaterial({
+                color: color,
+                size: 0.25,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+            });
+
+            const firework = new THREE.Points(geometry, material);
+            firework.userData = { velocities, life: 1.0 }; // Thêm thuộc tính vòng đời
+            scene.add(firework);
+            fireworkParticles.push(firework);
+        }
+
+        // --- Cập nhật và render ---
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+
+            // Xoay cây chậm rãi
+            if (particleTree) particleTree.rotation.y += 0.001;
+
+            // Cập nhật tuyết rơi
+            if (snowParticles) {
+                const positions = snowParticles.geometry.attributes.position.array;
+                const velocities = snowParticles.userData.velocities;
+                for (let i = 0; i < config.snowCount; i++) {
+                    positions[i * 3 + 1] -= velocities[i].y; // Rơi xuống
+                    positions[i * 3] += velocities[i].x;     // Trôi ngang
+                    positions[i * 3 + 2] += velocities[i].z;
+
+                    // Nếu tuyết rơi xuống dưới đáy, đưa lên lại trên cao
+                    if (positions[i * 3 + 1] < -5) {
+                        positions[i * 3 + 1] = 40;
+                        positions[i * 3] = (Math.random() - 0.5) * 60;
+                        positions[i * 3 + 2] = (Math.random() - 0.5) * 40;
+                    }
+                }
+                snowParticles.geometry.attributes.position.needsUpdate = true;
+            }
+
+            // Cập nhật pháo hoa
+            for (let f = fireworkParticles.length - 1; f >= 0; f--) {
+                const fw = fireworkParticles[f];
+                const positions = fw.geometry.attributes.position.array;
+                const velocities = fw.userData.velocities;
+                const life = fw.userData.life;
+
+                for (let i = 0; i < positions.length / 3; i++) {
+                    positions[i * 3] += velocities[i].x;
+                    positions[i * 3 + 1] += velocities[i].y;
+                    positions[i * 3 + 2] += velocities[i].z;
+
+                    // Giảm tốc độ theo thời gian (trọng lực & ma sát)
+                    velocities[i].x *= 0.98;
+                    velocities[i].y -= 0.02; // Trọng lực
+                    velocities[i].z *= 0.98;
+                }
+
+                // Giảm độ mờ dần
+                fw.material.opacity = life;
+                fw.userData.life -= 0.015;
+
+                fw.geometry.attributes.position.needsUpdate = true;
+
+                // Xóa pháo hoa khi đã tàn
+                if (fw.userData.life <= 0) {
+                    scene.remove(fw);
+                    fw.geometry.dispose();
+                    fw.material.dispose();
+                    fireworkParticles.splice(f, 1);
+                }
+            }
+
+            // Render với hiệu ứng bloom
+            composer.render();
+        }
+
+        // --- Xử lý khi thay đổi kích thước cửa sổ ---
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // --- Chạy chương trình ---
+        init();
+    </script>
+</body>
+</html>
